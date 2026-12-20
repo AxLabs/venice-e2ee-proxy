@@ -13,10 +13,19 @@ import {
   generateCompletionId,
   isE2EEModel,
   sseEvent,
+  stripE2eeUnsupportedUpstreamParams,
   toPlainMessages,
   SSE_DONE,
 } from '../src/common/utils/openai.util';
 import type { AssembledToolCall } from '../src/common/interfaces/openai.interface';
+
+describe('stripE2eeUnsupportedUpstreamParams', () => {
+  it('removes response_format from the upstream body', () => {
+    const body = { model: 'e2ee-x', response_format: { type: 'json_object' } };
+    expect(stripE2eeUnsupportedUpstreamParams(body)).toEqual(['response_format']);
+    expect(body.response_format).toBeUndefined();
+  });
+});
 
 describe('isE2EEModel', () => {
   it('detects e2ee- prefixed models', () => {

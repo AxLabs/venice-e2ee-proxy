@@ -15,6 +15,19 @@ export function isE2EEModel(modelId: string): boolean {
   return typeof modelId === 'string' && modelId.startsWith(E2EE_PREFIX);
 }
 
+/**
+ * Venice's E2EE chat path rejects some OpenAI-compatible fields. Remove them
+ * before POSTing so OpenAI-compatible clients can send them without failing upstream.
+ */
+export function stripE2eeUnsupportedUpstreamParams(body: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  if ('response_format' in body) {
+    delete body.response_format;
+    removed.push('response_format');
+  }
+  return removed;
+}
+
 /** Generates an OpenAI-style identifier, e.g. `chatcmpl-ab12cd34...`. */
 export function generateCompletionId(): string {
   return `chatcmpl-${randomBytes(16).toString('hex')}`;

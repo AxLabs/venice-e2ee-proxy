@@ -52,6 +52,22 @@ describe('OpenAI-compatible proxy', () => {
       expect(Array.isArray(res.body.data)).toBe(true);
       expect(res.body.data[0]).toMatchObject({ id: 'e2ee-qwen3-5-122b-a10b', object: 'model' });
     });
+
+    it('retrieves a single model by id', async () => {
+      harness.venice.get.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          object: 'list',
+          data: [{ id: 'e2ee-glm-5-3-flash', object: 'model', created: 1, owned_by: 'venice' }],
+        }),
+      });
+
+      const res = await request(app.getHttpServer())
+        .get('/v1/models/e2ee-glm-5-3-flash')
+        .expect(200);
+
+      expect(res.body).toMatchObject({ id: 'e2ee-glm-5-3-flash', object: 'model' });
+    });
   });
 
   describe('POST /v1/chat/completions (non-e2ee)', () => {
@@ -273,6 +289,24 @@ describe('OpenAI-compatible proxy', () => {
       expect(chunks[chunks.length - 1].choices[0].finish_reason).toBe('tool_calls');
       expect(res.text).toContain('Quick test. ');
       expect(res.text).not.toContain('<tool_call>');
+    });
+
+    it('strips response_format before forwarding E2EE completions to Venice', async () => {
+      harness.e2ee.decryptStream.mockReturnValue(yieldTexts(['ok']));
+      harness.venice.postJson.mockResolvedValue({ ok: true, body: {} });
+
+      await request(app.getHttpServer())
+        .post('/v1/chat/completions')
+        .send({
+          model: 'e2ee-glm-5-3-flash',
+          messages: [{ role: 'user', content: 'hi' }],
+          stream: true,
+          response_format: { type: 'json_object' },
+        })
+        .expect(200);
+
+      const upstream = harness.venice.postJson.mock.calls[0][1] as Record<string, unknown>;
+      expect(upstream.response_format).toBeUndefined();
     });
 
     it('assembles tool calls by index for clients that do not stream', async () => {

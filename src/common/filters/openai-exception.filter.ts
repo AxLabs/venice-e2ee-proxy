@@ -5,6 +5,7 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
@@ -31,11 +32,15 @@ export class OpenAIExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
 
     const { status, body } = this.toOpenAIError(exception);
+    const line = `${request.method} ${request.url} -> ${status}: ${body.error.message}`;
 
-    this.logger.error(
-      `${request.method} ${request.url} -> ${status}: ${body.error.message}`,
-      exception instanceof Error ? exception.stack : undefined,
-    );
+    if (this.shouldLogNotFoundQuietly(exception, status, request)) {
+      this.logger.debug(line);
+    } else if (status < 500) {
+      this.logger.warn(line);
+    } else {
+      this.logger.error(line, exception instanceof Error ? exception.stack : undefined);
+    }
 
     // If streaming already started, headers are sent; just end the stream.
     if (response.headersSent) {
@@ -93,5 +98,15 @@ export class OpenAIExceptionFilter implements ExceptionFilter {
     if (status === HttpStatus.TOO_MANY_REQUESTS) return 'rate_limit_error';
     if (status >= 400 && status < 500) return 'invalid_request_error';
     return 'api_error';
+  }
+
+  /** Browser and IDE probes that are not API clients; avoid ERROR + stack traces. */
+  private shouldLogNotFoundQuietly(exception: unknown, status: number, request: Request): boolean {
+    if (status !== HttpStatus.NOT_FOUND || !(exception instanceof NotFoundException)) {
+      return false;
+    }
+    if (request.method !== 'GET') return false;
+    const path = request.path;
+    return path === '/' || path === '/json/version' || path === '/favicon.ico';
   }
 }

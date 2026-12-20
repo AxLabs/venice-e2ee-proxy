@@ -24,6 +24,7 @@ import {
   countOutgoingE2eeMessageChars,
   generateCompletionId,
   isE2EEModel,
+  stripE2eeUnsupportedUpstreamParams,
   toPlainMessages,
   unixSeconds,
 } from '../common/utils/openai.util';
@@ -84,6 +85,12 @@ export class ChatService {
       delete body.tool_choice;
       this.logger.debug(
         `E2EE tools: ${tools.length} schema(s) encrypted into the prompt; plaintext tools omitted`,
+      );
+    }
+    const stripped = stripE2eeUnsupportedUpstreamParams(body);
+    if (stripped.length > 0) {
+      this.logger.debug(
+        `E2EE upstream: omitted unsupported parameters for Venice: ${stripped.join(', ')}`,
       );
     }
     const bodyJson = JSON.stringify(body);

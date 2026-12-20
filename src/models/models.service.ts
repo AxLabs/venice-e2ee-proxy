@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { VeniceHttpService } from '../common/venice/venice-http.service';
 import type { ModelList, ModelObject } from '../common/interfaces/openai.interface';
 import { isE2EEModel } from '../common/utils/openai.util';
@@ -38,5 +38,15 @@ export class ModelsService {
       object: 'list',
       data,
     };
+  }
+
+  /** OpenAI-compatible `GET /v1/models/{model}` retrieval from the Venice catalog. */
+  async getModel(modelId: string): Promise<ModelObject> {
+    const { data } = await this.listModels();
+    const model = data.find((entry) => entry.id === modelId);
+    if (!model) {
+      throw new NotFoundException(`The model \`${modelId}\` does not exist`);
+    }
+    return model;
   }
 }

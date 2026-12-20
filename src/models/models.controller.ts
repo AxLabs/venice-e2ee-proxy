@@ -1,7 +1,7 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Param } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ModelsService } from './models.service';
-import type { ModelList } from '../common/interfaces/openai.interface';
+import type { ModelList, ModelObject } from '../common/interfaces/openai.interface';
 
 @ApiTags('Models')
 @Controller({ path: 'models', version: '1' })
@@ -32,5 +32,15 @@ export class ModelsController {
   })
   async listModels(): Promise<ModelList> {
     return this.modelsService.listModels();
+  }
+
+  @Get(':model')
+  @ApiOperation({
+    summary: 'Retrieve model',
+    description: 'Returns a single model object from the Venice catalog (OpenAI-compatible).',
+  })
+  @ApiOkResponse({ description: 'A model object.' })
+  async retrieveModel(@Param('model') model: string): Promise<ModelObject> {
+    return this.modelsService.getModel(model);
   }
 }
