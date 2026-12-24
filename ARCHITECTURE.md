@@ -161,8 +161,8 @@ Validates the quote against **Intel's** published, signed collateral:
 - PCK certificate chain up to the Intel SGX Root CA
 - Quote signature (ECDSA P-256)
 - Quoting Enclave (QE) identity
-- **TCB level evaluation** — is this CPU's microcode/firmware up to date, or affected by an Intel security advisory?
-- CRL checks
+- **TCB level evaluation** — is this CPU's microcode/firmware up to date, or affected by an Intel security advisory? Out-of-date, revoked and unknown statuses are rejected with a `503`.
+- Certificate revocation, using lists (CRLs) whose Intel signature and dates are verified
 
 This is what turns "the quote *looks* well-formed" into "the quote is *cryptographically valid and current*." It's implemented by [`@phala/dcap-qvl`](https://github.com/Phala-Network/dcap-qvl) and requires fetching collateral — which is where PCCS comes in.
 
