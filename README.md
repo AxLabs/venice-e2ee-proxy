@@ -244,7 +244,7 @@ npm test          # run once
 npm run test:watch
 ```
 
-Tests run fully offline — the `@axlabs/venice-e2ee` library and the upstream HTTP client are mocked, so no API key or network access is required.
+Tests run fully offline, so no API key or network access is required. Most mock the `@axlabs/venice-e2ee` library and the upstream HTTP client; `e2ee-fail-closed.spec.ts` runs the real library against a local fake Venice server.
 
 ---
 
@@ -253,6 +253,7 @@ Tests run fully offline — the `@axlabs/venice-e2ee` library and the upstream H
 - Attestation verification is **on by default**. If the TEE attestation fails (nonce binding, signing-key binding, or debug-mode detection), session creation fails and the proxy returns a clear `503` error.
 - **Full TDX DCAP verification is also on by default** (PCK certificate chain, quote signature, QE identity, and TCB evaluation) via [`@phala/dcap-qvl`](https://github.com/Phala-Network/dcap-qvl). It runs as part of attestation and fetches collateral from a PCCS server (Phala's by default; override with `DCAP_PCCS_URL`). Disable it with `VERIFY_DCAP=false`. Note this requires outbound network access to the PCCS at runtime.
 - **GPU attestation enforcement is on by default** (`VERIFY_GPU_ATTESTATION`). Before each E2EE session the proxy fetches `/tee/attestation`, checks `verified` + nonce, and — for GPU-backed models — requires Venice's server-side NVIDIA verification to pass, failing closed otherwise. **Caveat:** this enforces Venice's GPU verdict; it is **not yet an independent client-side verification** of the NVIDIA quote (no audited JS verifier exists today — see [ARCHITECTURE.md §7](./ARCHITECTURE.md#7-confidential-computing-on-the-gpu)).
+- **Unencrypted responses are rejected.** If Venice returns plaintext content for an `e2ee-` model, or the stream is corrupted or cut short, the proxy returns a `502`. If streaming has already started, it sends a `data: {"error": ...}` event and closes without `[DONE]`. See [ARCHITECTURE.md §9](./ARCHITECTURE.md#9-threat-model-what-is-and-isnt-protected) for what this does not cover.
 - Treat your `VENICE_API_KEY` as a secret. The proxy adds the `Authorization` header upstream; clients connecting to the proxy do not need to provide a real key.
 
 ---

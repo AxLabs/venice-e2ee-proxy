@@ -132,7 +132,7 @@ Proxy (client side)                                   Venice CPU TEE (Intel TDX)
 Two subtleties worth recording:
 
 - **Per-chunk ephemeral keys.** Every encrypted response chunk carries a *fresh* server ephemeral public key, so each chunk requires its own ECDH derivation. The library handles this in `decryptStream`; we consume decrypted text plus plaintext tool-call deltas.
-- **Plaintext passthrough.** Some tokens (e.g. whitespace) may arrive unencrypted; the library handles that and the `[DONE]` sentinel internally.
+- **Unencrypted content is rejected.** Whitespace-only tokens may arrive in the clear. Any other plaintext `content` is an error, as is a chunk that fails to decrypt, a malformed event, an error Venice reports mid-stream, or a stream that ends without `[DONE]`. A non-streaming client gets a `502`. A streaming client gets a final `data: {"error": ...}` event and no `[DONE]`, because the `200` status has already been sent.
 - **Tool metadata is plaintext on the wire.** Tool names, JSON schemas, call ids, and arguments are not part of the encrypted `content` channel — the enclave chat template reads them as JSON. Prompts and tool-result bodies are ciphertext.
 
 Prompt and tool-result plaintext exists in only two places: **on this proxy** (briefly, in memory) and **inside the TEE**. That text never traverses the network in the clear. Tool-call metadata does.
@@ -281,11 +281,14 @@ A global exception filter renders all errors in the OpenAI `{ error: { message, 
 - **GPU attestation is enforced by default** (`VERIFY_GPU_ATTESTATION`): a GPU-backed model is rejected unless its NVIDIA attestation passed Venice's server-side verification (fail-closed). See the important caveat below.
 - Replay protection (nonce binding) and signing-key binding.
 - Debug-mode TEEs are rejected.
+- Response `content` that is not encrypted is rejected instead of being passed to the client.
 
 **Enforced-but-not-independently-verified (by default):**
 - **NVIDIA GPU attestation** (`nvidia_payload`) — the proxy *enforces* Venice's server-side GPU verdict (fail-closed) but does **not** independently re-verify the NVIDIA quote against NVIDIA's root of trust. See [§7](#7-confidential-computing-on-the-gpu).
 
 **Not verified / trust assumptions (by default):**
+- **Who encrypted a response** — chunks are encrypted to our public key, which Venice sees in a request header, and are not signed by the attested key. Venice, or anyone able to alter the traffic, could forge chunks that decrypt correctly, or drop and reorder real ones. This needs a protocol change by Venice.
+- **Plaintext `delta.tool_calls`** in a response is forwarded to the client without any check.
 - **TEE code measurements** — Venice does not publish expected measurement values yet, so we can't pin them.
 - **This proxy itself** sees plaintext in memory. Run it somewhere you trust (ideally the same trust domain as the client). It is the client's edge of the E2EE channel.
 - `VENICE_API_KEY` is a secret held by the proxy; clients connecting to the proxy do not need a real key.
