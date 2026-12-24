@@ -208,6 +208,8 @@ src/
 ├── app.module.ts            # Root module
 ├── app.setup.ts             # Shared global pipes/filters/versioning/CORS
 ├── config/                  # Env configuration + validation
+│   ├── cli-args.ts
+│   ├── load-cli.ts
 │   ├── config.module.ts
 │   ├── app-config.service.ts
 │   └── env.validation.ts

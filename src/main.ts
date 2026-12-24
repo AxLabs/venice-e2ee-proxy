@@ -1,3 +1,4 @@
+import './config/load-cli'; // Must stay first: applies CLI flags before AppModule reads the config.
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Logger } from '@nestjs/common';
@@ -5,7 +6,6 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { applyCliConfig, printCliHelp } from './config/cli-args';
 import { AppConfigService } from './config/app-config.service';
 import { configureApp } from './app.setup';
 
@@ -37,12 +37,6 @@ function exitWithApiKeyHelp(): never {
       'Get an API key at https://venice.ai. Run with --help to see all options.\n\n',
   );
   process.exit(1);
-}
-
-const cli = applyCliConfig();
-if (cli.help) {
-  printCliHelp();
-  process.exit(0);
 }
 
 if (!veniceApiKeyConfigured()) {
