@@ -54,6 +54,8 @@ src/
 ├── app.module.ts                 # Root module wiring
 │
 ├── config/                       # Environment configuration
+│   ├── cli-args.ts               #   CLI flag parsing; writes flags into process.env
+│   ├── load-cli.ts               #   applies the flags; main.ts must import it before AppModule
 │   ├── env.validation.ts         #   class-validator schema; fails fast on bad config
 │   ├── app-config.service.ts     #   typed accessor (no stringly-typed get('KEY') elsewhere)
 │   └── config.module.ts          #   global @nestjs/config wiring
