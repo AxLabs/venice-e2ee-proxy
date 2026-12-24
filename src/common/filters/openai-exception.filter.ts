@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { sseEvent } from '../utils/openai.util';
 
 interface OpenAIErrorBody {
   error: {
@@ -42,8 +43,12 @@ export class OpenAIExceptionFilter implements ExceptionFilter {
       this.logger.error(line, exception instanceof Error ? exception.stack : undefined);
     }
 
-    // If streaming already started, headers are sent; just end the stream.
+    // Once streaming has started the status can no longer change. Send the error
+    // as an SSE event, which OpenAI SDKs raise, and leave out `[DONE]` so the
+    // partial answer is not mistaken for a complete one.
     if (response.headersSent) {
+      const isSse = String(response.getHeader('content-type')).startsWith('text/event-stream');
+      if (isSse && !response.writableEnded) response.write(sseEvent(body));
       response.end();
       return;
     }

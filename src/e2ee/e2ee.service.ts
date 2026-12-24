@@ -1,5 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { Injectable, Logger, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type {
   createVeniceE2EE,
   E2EESession,
@@ -11,6 +17,7 @@ import type {
   DcapVerifier,
 } from '@axlabs/venice-e2ee';
 import { AppConfigService } from '../config/app-config.service';
+import { importEsm } from '../common/utils/import-esm';
 import { VeniceHttpService } from '../common/venice/venice-http.service';
 
 type VeniceE2EE = ReturnType<typeof createVeniceE2EE>;
@@ -21,16 +28,6 @@ type VeniceE2EEModule = typeof import('@axlabs/venice-e2ee');
 interface VeniceDcapModule {
   createDcapVerifier: (pccsUrl?: string) => DcapVerifier;
 }
-
-/**
- * `import()` that survives TypeScript's CommonJS down-leveling. `@axlabs/venice-e2ee`
- * is an ESM-only package; a normal `import`/`require` would be rewritten to
- * `require()` and fail at runtime. Wrapping it in `new Function` keeps a true
- * dynamic `import()` in the emitted output.
- */
-const importEsm = new Function('specifier', 'return import(specifier);') as <T>(
-  specifier: string,
-) => Promise<T>;
 
 export type { E2EESession, DecryptedStreamEvent, AttestationResult };
 
@@ -248,12 +245,23 @@ export class E2eeService implements OnModuleInit {
   /**
    * Decrypts a Venice SSE stream into content, tool-call, and finish events.
    * Tool-call deltas are not ciphertext.
+   *
+   * The library throws when content is not encrypted, fails to decrypt, or the
+   * stream is broken or cut short. That is a bad upstream response, so it is
+   * surfaced as HTTP 502 rather than as an error in this proxy.
    */
-  decryptStream(
+  async *decryptStream(
     body: ReadableStream<Uint8Array>,
     session: E2EESession,
   ): AsyncGenerator<DecryptedStreamEvent> {
-    return this.instance.decryptStream(body, session);
+    try {
+      yield* this.instance.decryptStream(body, session);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new BadGatewayException(
+        `Rejected the E2EE response for "${session.modelId}": ${message}`,
+      );
+    }
   }
 
   /** Zeroizes the private key and clears the cached session. */
