@@ -1,0 +1,93 @@
+# Limitations
+
+What the proxy does not protect, and what does not work yet. For the reasons behind the security points, see [ARCHITECTURE.md](./ARCHITECTURE.md).
+
+## Privacy
+
+### Only `e2ee-` models are encrypted
+
+A request for any other model goes to Venice **unencrypted**, by design. Many clients use a second, smaller model for background work such as chat titles, summaries or autocomplete. Those requests contain your text too, and they are only encrypted if that model is also an `e2ee-` one.
+
+**OpenCode does this.** When its provider id is `venice`, it recognizes the name and picks a small Venice model by itself. In our test it sent the title request, which includes your prompt, to `gemini-3-8-flash` without encryption, while the chat itself used an `e2ee-` model. With a provider id it does not know, such as `venice-e2ee`, this did not happen:
+
+```json
+{
+  "provider": {
+    "venice-e2ee": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": { "baseURL": "http://localhost:4337/v1", "apiKey": "unused" },
+      "models": { "e2ee-qwen3-6-35b-a3b": {} }
+    }
+  }
+}
+```
+
+For any client:
+
+- Set every model it uses to an `e2ee-` one, including those for titles, summaries and autocomplete.
+- To check, run the proxy with `--log-level debug` and look for `Proxying ... completion for "<model>"`. Each of those lines is an unencrypted request.
+
+### What Venice can still see in an encrypted request
+
+- The model, the number, roles and sizes of the messages, and when you send them.
+- Message `name` fields.
+- Every request setting other than `messages`, `tools` and `tool_choice`. This includes `stop`, `user`, `metadata` and the old `functions` field, so do not put private text there.
+
+Tool definitions, tool calls and tool results are encrypted as part of the messages.
+
+### The proxy itself
+
+- It sees your text unencrypted, so run it on a machine you trust.
+- Clients do not need a key. By default it listens on all network interfaces (`0.0.0.0`) and accepts requests from any website open in your browser. Anyone who can reach it can use your Venice credit. Use `--host 127.0.0.1` if only your own machine needs it. This does not stop websites in your own browser.
+
+## Trust
+
+- **Replies are not signed.** They are encrypted to you, but nothing proves the enclave wrote them. Venice, or anyone able to change the traffic, could forge, drop or reorder parts of a reply. Fixing this needs a change by Venice.
+- **Unencrypted tool calls in a reply are accepted.** Unencrypted text is rejected, but `tool_calls` are passed to the client unchecked ([#6](https://github.com/AxLabs/venice-e2ee-proxy/issues/6)). Keep approval prompts on for tools that can do damage.
+- **The GPU check is Venice's own.** The proxy requires Venice to report that it passed, but does not verify it with NVIDIA ([#4](https://github.com/AxLabs/venice-e2ee-proxy/issues/4)).
+- **The code inside the enclave is not checked.** Venice does not publish the expected measurements, so the proxy can prove it is a genuine Intel TDX enclave, but not which software runs in it.
+
+## Tool calling
+
+Venice ignores tool definitions on encrypted requests. The proxy describes the tools in the encrypted prompt instead, and turns the model's text back into tool calls. This depends on the model following instructions, so it is less reliable than native tool calling.
+
+| Model | Correct replies in our tests |
+| ----- | ---------------------------- |
+| Kimi K3.1 Pro | 30 of 30 |
+| GLM 5.3 Flash | 30 of 30 |
+| Qwen3-VL 30B | 18 of 18 |
+| Qwen 3.8 27B | 29 of 30 |
+| Qwen 3.6 35B | 45 of 48 |
+| GLM 5.3 | 27 of 30 |
+| Gemma 4 26B | 23 of 30 |
+| DeepSeek V4.1 Flash | 22 of 30 |
+| DeepSeek V4.1 Flash (abliterated) | 12 of 18 |
+| Qwen 2.5 7B | 10 of 18 |
+
+Tested in December 2026 with six tasks, including parallel calls, code edits and calls that use an earlier result. The samples are small, so read them as a rough guide.
+
+- **DeepSeek** sometimes returns an empty reply. It falls back to its own tool format, which Venice's servers remove before the reply reaches the proxy.
+- `tool_choice: "required"`, or naming a tool, is only an instruction to the model. It is not enforced.
+- Arguments are not checked against the tool's schema.
+- A tool call reaches the client once it is complete, not piece by piece.
+
+## Requests and replies on `e2ee-` models
+
+- **Images, audio and files are dropped without an error.** Only text parts are sent. The model may then describe an image it never received.
+- **More than one `system` message fails** with a `400` from Venice (`Encrypted field is not valid hex`). Combine them into one.
+- **`response_format` is removed**, because Venice rejects it. Ask for JSON in the prompt instead.
+- **Token usage, `logprobs` and separate reasoning text are not returned**, and `n` above 1 still gives one choice.
+
+## Several models at once
+
+The proxy keeps one encrypted session at a time. Until this is fixed in [`@axlabs/venice-e2ee`](https://github.com/AxLabs/venice-e2ee):
+
+- Using a second `e2ee-` model while another is still replying breaks the first reply with an error.
+- Two `e2ee-` models started at the same moment can get each other's session, and one of the requests fails.
+- A reply still running when its session expires (`SESSION_TTL_MS`, 30 minutes by default) breaks if another request starts a new session.
+
+Until then, run one proxy per model, each on its own port. Trying the request again also works.
+
+## License
+
+The proxy is Apache-2.0, but it depends on a GPL-3.0 library. This matters if you distribute it, not if you only run it. See [NOTICE.md](./NOTICE.md).

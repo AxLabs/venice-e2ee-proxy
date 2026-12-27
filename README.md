@@ -2,7 +2,9 @@
 
 A lightweight, **OpenAI-compatible proxy** that adds **end-to-end encryption (E2EE)** for [Venice.ai](https://venice.ai)'s TEE-backed models. Point any OpenAI-compatible tool — Hermes, Jan, Cline, Continue, etc — at it and talk to Venice's confidential models without writing a single line of crypto.
 
-When you call a model whose id starts with `e2ee-`, the proxy encrypts your messages client-side; they are only decrypted inside Venice's Intel TDX **Trusted Execution Environment** — Venice never sees your plaintext. Every other model is proxied straight through, unchanged.
+When you call a model whose id starts with `e2ee-`, the proxy encrypts your messages client-side; they are only decrypted inside Venice's Intel TDX **Trusted Execution Environment** — Venice never sees your plaintext. Every other model is proxied straight through, unchanged and **unencrypted**.
+
+> **Before you rely on it for private data, read [LIMITATIONS.md](./LIMITATIONS.md).** Some clients, such as OpenCode, can send your prompt to a second model that is not encrypted.
 
 ---
 
@@ -166,7 +168,7 @@ Interactive API documentation is served at **[http://localhost:4337/docs](http:/
 └─────────┘  plaintext SSE    └──────────────────┘   encrypted stream    └──────────────┘
 ```
 
-- **`e2ee-*` models** → the proxy creates a verified TEE session, encrypts prompts and tool-result bodies, forwards them to Venice with `venice_parameters: { enable_e2ee: true }`, and decrypts the streamed response on the fly. Tool names, schemas, call ids, and arguments stay plaintext (the enclave reads them as JSON). A tool call is returned as `delta.tool_calls` with `finish_reason: "tool_calls"`, so an agent can run the tool and send the result back without the history being flattened to text.
+- **`e2ee-*` models** → the proxy creates a verified TEE session, encrypts the messages, forwards them to Venice with `venice_parameters: { enable_e2ee: true }`, and decrypts the streamed response on the fly. Tool definitions, earlier tool calls and tool results are written into the messages as text, so they are encrypted too. A tool call in the reply is returned as `delta.tool_calls` with `finish_reason: "tool_calls"`, so agents work as usual. How reliable this is [depends on the model](./LIMITATIONS.md#tool-calling).
 - **All other models** → the request is proxied straight through to Venice unchanged.
 
 **Under the hood:** NestJS (TypeScript, strict mode); encryption via the [`@axlabs/venice-e2ee`](https://github.com/AxLabs/venice-e2ee) library (ECDH secp256k1 → HKDF-SHA256 → AES-256-GCM + TEE attestation); Swagger UI at `/docs`.
@@ -244,7 +246,7 @@ npm test          # run once
 npm run test:watch
 ```
 
-Tests run fully offline, so no API key or network access is required. Most mock the `@axlabs/venice-e2ee` library and the upstream HTTP client; `e2ee-fail-closed.spec.ts` runs the real library against a local fake Venice server.
+Tests run fully offline, so no API key or network access is required. Most mock the `@axlabs/venice-e2ee` library and the upstream HTTP client; `e2ee-fail-closed.spec.ts` and `e2ee-tool-history.spec.ts` run the real library against a local fake Venice server.
 
 ---
 
