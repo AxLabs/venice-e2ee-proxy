@@ -449,9 +449,9 @@ describe('OpenAI-compatible proxy', () => {
           { role: 'user', content: 'Weather in Paris?' },
           {
             role: 'assistant',
-            content: '<tool_call>{"name":"get_weather","arguments":{"city":"Paris"}}</tool_call>',
+            content: '<call_tool>{"name":"get_weather","arguments":{"city":"Paris"}}</call_tool>',
           },
-          { role: 'user', content: '<tool_response>\n22C and sunny\n</tool_response>' },
+          { role: 'user', content: '<tool_output>\n22C and sunny\n</tool_output>' },
         ],
         expect.anything(),
       );

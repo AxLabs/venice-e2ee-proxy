@@ -90,9 +90,9 @@ describe('tool history on the wire', () => {
       {
         role: 'assistant',
         content:
-          '<tool_call>{"name":"search_messages","arguments":{"query":"from:anna"}}</tool_call>',
+          '<call_tool>{"name":"search_messages","arguments":{"query":"from:anna"}}</call_tool>',
       },
-      { role: 'user', content: '<tool_response>\nTotal: 482.50 EUR\n</tool_response>' },
+      { role: 'user', content: '<tool_output>\nTotal: 482.50 EUR\n</tool_output>' },
     ]);
   });
 });
