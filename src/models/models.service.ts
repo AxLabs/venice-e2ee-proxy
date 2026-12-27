@@ -1,5 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { VeniceHttpService } from '../common/venice/venice-http.service';
+import { AppConfigService } from '../config/app-config.service';
 import type { ModelList, ModelObject } from '../common/interfaces/openai.interface';
 import { isE2EEModel } from '../common/utils/openai.util';
 
@@ -8,12 +9,16 @@ import { isE2EEModel } from '../common/utils/openai.util';
 export class ModelsService {
   private readonly logger = new Logger(ModelsService.name);
 
-  constructor(private readonly venice: VeniceHttpService) {}
+  constructor(
+    private readonly venice: VeniceHttpService,
+    private readonly config: AppConfigService,
+  ) {}
 
   /**
    * Returns the OpenAI-compatible `{ object: "list", data: [...] }` model list
    * from Venice. The upstream already returns an OpenAI-shaped payload; we pass
-   * it through, guarding against unexpected shapes.
+   * it through, guarding against unexpected shapes. With `E2EE_ONLY`, models the
+   * proxy would refuse are left out.
    */
   async listModels(): Promise<ModelList> {
     this.logger.debug('Fetching model catalog from Venice');
@@ -23,7 +28,8 @@ export class ModelsService {
     }
 
     const payload = (await response.json()) as Partial<ModelList> | undefined;
-    const data = Array.isArray(payload?.data) ? (payload!.data as ModelObject[]) : [];
+    const catalog = Array.isArray(payload?.data) ? (payload!.data as ModelObject[]) : [];
+    const data = this.config.e2eeOnly ? catalog.filter((model) => isE2EEModel(model.id)) : catalog;
 
     // Surface the E2EE-capable model IDs: clients like Cline's "OpenAI
     // Compatible" provider don't render a model picker, so users must type the

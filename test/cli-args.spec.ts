@@ -47,6 +47,13 @@ describe('applyCliConfig', () => {
     expect(process.env.VERIFY_ATTESTATION).toBe('false');
   });
 
+  it('sets E2EE_ONLY from its flags', () => {
+    applyCliConfig(['--e2ee-only', 'true']);
+    expect(process.env.E2EE_ONLY).toBe('true');
+    applyCliConfig(['--no-e2ee-only']);
+    expect(process.env.E2EE_ONLY).toBe('false');
+  });
+
   it('throws on unknown flags', () => {
     expect(() => applyCliConfig(['--unknown-flag'])).toThrow(/Invalid CLI arguments/);
   });

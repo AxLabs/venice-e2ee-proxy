@@ -1,4 +1,10 @@
-import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
+import { AppConfigService } from '../config/app-config.service';
 import { E2eeService } from '../e2ee/e2ee.service';
 import { VeniceHttpService } from '../common/venice/venice-http.service';
 import type {
@@ -36,7 +42,8 @@ const CHAT_COMPLETIONS_PATH = '/chat/completions';
 /**
  * Orchestrates chat completions. Requests for `e2ee-` models are encrypted via
  * `@axlabs/venice-e2ee`, forwarded to Venice with `stream: true`, and the response is
- * decrypted on the fly. All other models are proxied transparently.
+ * decrypted on the fly. All other models are refused, or proxied unencrypted when
+ * `E2EE_ONLY` is off.
  */
 @Injectable()
 export class ChatService {
@@ -45,6 +52,7 @@ export class ChatService {
   constructor(
     private readonly e2ee: E2eeService,
     private readonly venice: VeniceHttpService,
+    private readonly config: AppConfigService,
   ) {}
 
   isE2EE(model: string): boolean {
@@ -230,6 +238,7 @@ export class ChatService {
 
   /** Non-E2EE non-streaming proxy: forward the request and return the JSON body. */
   async proxyCompletion(dto: ChatCompletionRequestDto): Promise<unknown> {
+    this.assertUnencryptedAllowed(dto.model);
     this.logger.debug(`Proxying non-streaming completion for "${dto.model}"`);
     const body = this.toUpstreamBody(dto, { stream: false });
     const response = await this.venice.postJson(CHAT_COMPLETIONS_PATH, body);
@@ -244,6 +253,7 @@ export class ChatService {
    * controller can pipe the SSE bytes through unchanged.
    */
   async proxyStream(dto: ChatCompletionRequestDto): Promise<Response> {
+    this.assertUnencryptedAllowed(dto.model);
     this.logger.debug(`Proxying streaming completion for "${dto.model}"`);
     const body = this.toUpstreamBody(dto, { stream: true });
     const response = await this.venice.postJson(CHAT_COMPLETIONS_PATH, body);
@@ -254,6 +264,19 @@ export class ChatService {
       throw new InternalServerErrorException('Venice returned an empty response body.');
     }
     return response;
+  }
+
+  /**
+   * Some clients send prompts to a second model on their own, for example to write a
+   * chat title. Refusing it is the only way to keep that text from leaving unencrypted.
+   */
+  private assertUnencryptedAllowed(model: string): void {
+    if (!this.config.e2eeOnly) return;
+    throw new ForbiddenException(
+      `Model "${model}" is not end-to-end encrypted, so the request was not sent. ` +
+        'Use a model that starts with "e2ee-", or start the proxy with --no-e2ee-only ' +
+        '(E2EE_ONLY=false) to allow unencrypted models.',
+    );
   }
 
   /** Maps one recovered stream piece onto an OpenAI chunk. */

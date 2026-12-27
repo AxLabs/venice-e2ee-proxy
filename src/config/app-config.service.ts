@@ -27,6 +27,10 @@ export class AppConfigService {
     return this.configService.get('SESSION_TTL_MS', { infer: true });
   }
 
+  get e2eeOnly(): boolean {
+    return this.configService.get('E2EE_ONLY', { infer: true });
+  }
+
   get verifyAttestation(): boolean {
     return this.configService.get('VERIFY_ATTESTATION', { infer: true });
   }

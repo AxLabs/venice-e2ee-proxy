@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { vi } from 'vitest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
+import { AppConfigService } from '../../src/config/app-config.service';
 import { E2eeService } from '../../src/e2ee/e2ee.service';
 import { VeniceHttpService } from '../../src/common/venice/venice-http.service';
 
@@ -24,6 +25,8 @@ export interface TestHarness {
   app: INestApplication;
   venice: MockedVenice;
   e2ee: MockedE2ee;
+  /** Sets `E2EE_ONLY`. On by default, as in the real proxy. */
+  setE2eeOnly(value: boolean): void;
 }
 
 /** Builds a web ReadableStream that emits the given string parts then closes. */
@@ -91,9 +94,20 @@ export async function createTestApp(): Promise<TestHarness> {
     .useValue(venice)
     .compile();
 
+  // Not read from the environment, so a developer's `.env` cannot affect the result.
+  let e2eeOnly = true;
+  vi.spyOn(moduleRef.get(AppConfigService), 'e2eeOnly', 'get').mockImplementation(() => e2eeOnly);
+
   const app = moduleRef.createNestApplication();
   configureApp(app);
   await app.init();
 
-  return { app, venice, e2ee };
+  return {
+    app,
+    venice,
+    e2ee,
+    setE2eeOnly(value) {
+      e2eeOnly = value;
+    },
+  };
 }

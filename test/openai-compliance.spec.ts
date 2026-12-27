@@ -31,6 +31,7 @@ describe('OpenAI-compatible proxy', () => {
   beforeEach(() => {
     harness.venice.postJson.mockReset();
     harness.venice.get.mockReset();
+    harness.setE2eeOnly(true);
     harness.e2ee.createSession.mockClear();
     harness.e2ee.encrypt.mockClear();
     harness.e2ee.decryptStream.mockReset();
@@ -70,7 +71,51 @@ describe('OpenAI-compatible proxy', () => {
     });
   });
 
-  describe('POST /v1/chat/completions (non-e2ee)', () => {
+  describe('E2EE_ONLY', () => {
+    const catalog = {
+      ok: true,
+      json: async () => ({
+        object: 'list',
+        data: ['e2ee-glm-5-3-flash', 'gemini-3-8-flash'].map((id) => ({ id, object: 'model' })),
+      }),
+    };
+
+    it.each([false, true])('refuses an unencrypted model (stream=%s)', async (stream) => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/chat/completions')
+        .send({
+          model: 'gemini-3-8-flash',
+          messages: [{ role: 'user', content: 'my secret' }],
+          stream,
+        })
+        .expect(403);
+
+      expect(res.body.error.type).toBe('invalid_request_error');
+      expect(res.body.error.message).toContain('gemini-3-8-flash');
+      expect(res.body.error.message).toContain('--no-e2ee-only');
+      expect(harness.venice.postJson).not.toHaveBeenCalled();
+    });
+
+    it('lists only the models it accepts', async () => {
+      harness.venice.get.mockResolvedValue(catalog);
+      const res = await request(app.getHttpServer()).get('/v1/models').expect(200);
+      expect(res.body.data.map((model: { id: string }) => model.id)).toEqual([
+        'e2ee-glm-5-3-flash',
+      ]);
+      await request(app.getHttpServer()).get('/v1/models/gemini-3-8-flash').expect(404);
+    });
+
+    it('lists every model when it is off', async () => {
+      harness.setE2eeOnly(false);
+      harness.venice.get.mockResolvedValue(catalog);
+      const res = await request(app.getHttpServer()).get('/v1/models').expect(200);
+      expect(res.body.data).toHaveLength(2);
+    });
+  });
+
+  describe('POST /v1/chat/completions (non-e2ee, E2EE_ONLY off)', () => {
+    beforeEach(() => harness.setE2eeOnly(false));
+
     it('proxies a non-streaming completion and returns chat.completion shape', async () => {
       const upstream = {
         id: 'chatcmpl-upstream',

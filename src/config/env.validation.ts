@@ -53,6 +53,11 @@ export class EnvironmentVariables {
   @Min(0)
   SESSION_TTL_MS: number = 1_800_000;
 
+  /** Refuse models without the `e2ee-` prefix, which would be sent unencrypted. */
+  @Transform(({ value }) => toBoolean(value, true))
+  @IsBoolean()
+  E2EE_ONLY: boolean = true;
+
   @Transform(({ value }) => toBoolean(value, true))
   @IsBoolean()
   VERIFY_ATTESTATION: boolean = true;

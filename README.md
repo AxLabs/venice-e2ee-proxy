@@ -2,9 +2,9 @@
 
 A lightweight, **OpenAI-compatible proxy** that adds **end-to-end encryption (E2EE)** for [Venice.ai](https://venice.ai)'s TEE-backed models. Point any OpenAI-compatible tool — Hermes, Jan, Cline, Continue, etc — at it and talk to Venice's confidential models without writing a single line of crypto.
 
-When you call a model whose id starts with `e2ee-`, the proxy encrypts your messages client-side; they are only decrypted inside Venice's Intel TDX **Trusted Execution Environment** — Venice never sees your plaintext. Every other model is proxied straight through, unchanged and **unencrypted**.
+When you call a model whose id starts with `e2ee-`, the proxy encrypts your messages client-side; they are only decrypted inside Venice's Intel TDX **Trusted Execution Environment** — Venice never sees your plaintext. Other models are not encrypted, so the proxy refuses them unless you start it with `--no-e2ee-only`.
 
-> **Before you rely on it for private data, read [LIMITATIONS.md](./LIMITATIONS.md).** Some clients, such as OpenCode, can send your prompt to a second model that is not encrypted.
+> **Before you rely on it for private data, read [LIMITATIONS.md](./LIMITATIONS.md).**
 
 ---
 
@@ -81,6 +81,8 @@ The only **required** setting is your Venice API key (`--venice-api-key` / `VENI
 | `-p`, `--port <port>` | `PORT` | `4337` | Port to listen on. |
 | `--host <host>` | `HOST` | `0.0.0.0` | Interface to bind. |
 | `--session-ttl-ms <ms>` | `SESSION_TTL_MS` | `1800000` (30 min) | E2EE session cache TTL in milliseconds. |
+| `--e2ee-only <bool>` | `E2EE_ONLY` | `true` | Refuse models without the `e2ee-` prefix, which are not encrypted. |
+| `--no-e2ee-only` | `E2EE_ONLY` | — | Shorthand to allow models that are not encrypted. |
 | `--verify-attestation <bool>` | `VERIFY_ATTESTATION` | `true` | Verify TEE attestation on session creation. |
 | `--no-verify-attestation` | `VERIFY_ATTESTATION` | — | Shorthand to disable attestation verification. |
 | `--verify-dcap <bool>` | `VERIFY_DCAP` | `true` | Run full TDX DCAP verification via `@phala/dcap-qvl`. Only effective when `VERIFY_ATTESTATION=true`. |
@@ -104,7 +106,7 @@ Wherever the tool asks for an OpenAI-compatible provider, set:
 
 - **Base URL:** `http://localhost:4337/v1` (the Venice-style `http://localhost:4337/api/v1` also works)
 - **API key:** any non-empty value (the proxy uses your own `VENICE_API_KEY` upstream — clients don't need a real key)
-- **Model:** an `e2ee-` model (e.g. `e2ee-qwen3-5-122b-a10b`) for encrypted inference, or any regular Venice model id
+- **Model:** an `e2ee-` model (e.g. `e2ee-qwen3-5-122b-a10b`) for encrypted inference. With `--no-e2ee-only`, any regular Venice model id works too, unencrypted
 
 A few tools that work out of the box: [Jan](https://jan.ai), [Open WebUI](https://openwebui.com), [Cline](https://cline.bot), [Continue](https://continue.dev), [Roo Code](https://roocode.com), [Hermes](https://hermes-agent.nousresearch.com), [OpenClaw](https://openclaw.ai), [LibreChat](https://www.librechat.ai), and the official OpenAI SDKs — among many others. See [Compatible tools](#compatible-tools) below.
 
@@ -116,7 +118,7 @@ A few tools that work out of the box: [Jan](https://jan.ai), [Open WebUI](https:
 
 ### `GET /v1/models`
 
-Returns the available models in OpenAI list format.
+Returns the available models in OpenAI list format. Only `e2ee-` models are listed, unless the proxy runs with `--no-e2ee-only`.
 
 ```bash
 curl http://localhost:4337/v1/models
@@ -169,7 +171,7 @@ Interactive API documentation is served at **[http://localhost:4337/docs](http:/
 ```
 
 - **`e2ee-*` models** → the proxy creates a verified TEE session, encrypts the messages, forwards them to Venice with `venice_parameters: { enable_e2ee: true }`, and decrypts the streamed response on the fly. Tool definitions, earlier tool calls and tool results are written into the messages as text, so they are encrypted too. A tool call in the reply is returned as `delta.tool_calls` with `finish_reason: "tool_calls"`, so agents work as usual. How reliable this is [depends on the model](./LIMITATIONS.md#tool-calling).
-- **All other models** → the request is proxied straight through to Venice unchanged.
+- **All other models** → the request is refused with a `403` and nothing is sent to Venice. With `--no-e2ee-only`, it is proxied straight through, unencrypted.
 
 **Under the hood:** NestJS (TypeScript, strict mode); encryption via the [`@axlabs/venice-e2ee`](https://github.com/AxLabs/venice-e2ee) library (ECDH secp256k1 → HKDF-SHA256 → AES-256-GCM + TEE attestation); Swagger UI at `/docs`.
 
@@ -239,7 +241,7 @@ The suite uses **Vitest** and verifies:
 
 - The server returns proper OpenAI-shaped responses (`/v1/models`, `chat.completion`).
 - Streaming works correctly (SSE with `chat.completion.chunk` events and a `[DONE]` sentinel).
-- `e2ee-` models are handled via the encryption path (session creation + encryption) while regular models are proxied straight through.
+- `e2ee-` models are handled via the encryption path (session creation + encryption) while regular models are refused, or proxied straight through with `E2EE_ONLY=false`.
 
 ```bash
 npm test          # run once
@@ -252,6 +254,7 @@ Tests run fully offline, so no API key or network access is required. Most mock 
 
 ## Security notes
 
+- **Models that are not encrypted are refused by default** (`E2EE_ONLY`), because some clients send your prompt to a second model in the background. See [LIMITATIONS.md](./LIMITATIONS.md#only-e2ee--models-are-encrypted).
 - Attestation verification is **on by default**. If the TEE attestation fails (nonce binding, signing-key binding, or debug-mode detection), session creation fails and the proxy returns a clear `503` error.
 - **Full TDX DCAP verification is also on by default** (PCK certificate chain, certificate revocation, quote signature, QE identity, and TCB evaluation) via [`@phala/dcap-qvl`](https://github.com/Phala-Network/dcap-qvl). It runs as part of attestation and fetches collateral from a PCCS server (Phala's by default; override with `DCAP_PCCS_URL`). Disable it with `VERIFY_DCAP=false`. Note this requires outbound network access to the PCCS at runtime.
 - **GPU attestation enforcement is on by default** (`VERIFY_GPU_ATTESTATION`). Before each E2EE session the proxy fetches `/tee/attestation`, checks `verified` + nonce, and — for GPU-backed models — requires Venice's server-side NVIDIA verification to pass, failing closed otherwise. **Caveat:** this enforces Venice's GPU verdict; it is **not yet an independent client-side verification** of the NVIDIA quote (no audited JS verifier exists today — see [ARCHITECTURE.md §7](./ARCHITECTURE.md#7-confidential-computing-on-the-gpu)).

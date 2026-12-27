@@ -87,8 +87,8 @@ src/
 
 There are four paths, decided by two booleans: **is the model `e2ee-`?** and **did the client ask for `stream`?**
 
-### Non-E2EE (transparent proxy)
-The proxy forwards the request to Venice unchanged. Non-streaming returns the JSON body; streaming pipes the upstream SSE bytes straight through. No crypto, no session.
+### Non-E2EE (refused by default)
+With `E2EE_ONLY=true` (the default), the proxy answers `403` and sends nothing to Venice, and `/v1/models` lists only `e2ee-` models. With `E2EE_ONLY=false`, the proxy forwards the request to Venice unchanged. Non-streaming returns the JSON body; streaming pipes the upstream SSE bytes straight through. No crypto, no session.
 
 ### E2EE, streaming (`stream: true`)
 1. `E2eeService.createSession(model)` — fetches the TEE attestation, **verifies it**, and performs ECDH key exchange (cached for `SESSION_TTL_MS`).
@@ -276,8 +276,9 @@ Venice's E2EE gateway ignores the `tools` field, answers `400` to `role: "tool"`
 The parser is tolerant because models do not always follow the format. It still accepts `<tool_call>`, a wrong closing tag, and arguments written next to `name`. See [LIMITATIONS.md](./LIMITATIONS.md#tool-calling) for results per model.
 
 ### Security-by-default toggles
+- **Encrypted models only** (`E2EE_ONLY=true`): clients such as OpenCode pick a second model for chat titles by themselves, which sent prompts to Venice unencrypted without the user noticing. The client cannot be trusted to avoid this, so the proxy refuses it.
 - **Full DCAP** (`VERIFY_DCAP=true`) unless deliberately disabled. A failure to load the DCAP verifier is a **hard startup error** (with a remediation hint) rather than a silent downgrade. DCAP only runs as part of attestation, so enabling it while `VERIFY_ATTESTATION=false` logs a no-op warning.
-- **GPU attestation enforcement** (`VERIFY_GPU_ATTESTATION=true`): GPU-backed E2EE models fail closed unless their NVIDIA attestation passed Venice's verification (see [§7](#7-confidential-computing-on-the-gpu)). Both are on by default and can be explicitly disabled via env.
+- **GPU attestation enforcement** (`VERIFY_GPU_ATTESTATION=true`): GPU-backed E2EE models fail closed unless their NVIDIA attestation passed Venice's verification (see [§7](#7-confidential-computing-on-the-gpu)). All three are on by default and can be explicitly disabled via env.
 
 ### OpenAI-shaped everything
 A global exception filter renders all errors in the OpenAI `{ error: { message, type, ... } }` envelope, and URI versioning puts endpoints under `/v1/*`, so off-the-shelf OpenAI clients (Cline, the OpenAI SDK) work unmodified.
@@ -301,7 +302,7 @@ For practical advice, and for what does not work yet, see [LIMITATIONS.md](./LIM
 
 **Not verified / trust assumptions (by default):**
 - **Who encrypted a response** — chunks are encrypted to our public key, which Venice sees in a request header, and are not signed by the attested key. Venice, or anyone able to alter the traffic, could forge chunks that decrypt correctly, or drop and reorder real ones. This needs a protocol change by Venice.
-- **Models without the `e2ee-` prefix** are not encrypted at all. Some clients use one in the background, for example to write chat titles.
+- **Models without the `e2ee-` prefix** are not encrypted at all. They are refused unless `E2EE_ONLY=false`.
 - **Plaintext `delta.tool_calls`** in a response is forwarded to the client without any check.
 - **TEE code measurements** — Venice does not publish expected measurement values yet, so we can't pin them.
 - **This proxy itself** sees plaintext in memory. Run it somewhere you trust (ideally the same trust domain as the client). It is the client's edge of the E2EE channel.

@@ -22,7 +22,8 @@ export class ChatController {
       'OpenAI-compatible chat completions. Supports streaming (SSE) and non-streaming responses. ' +
       'Models prefixed with `e2ee-` are end-to-end encrypted via Venice TEE: messages are encrypted, ' +
       'streamed upstream, and decrypted on the fly. Non-streaming requests to `e2ee-` models are ' +
-      'transparently buffered and returned as a single completion.',
+      'transparently buffered and returned as a single completion. Other models are not encrypted, ' +
+      'and are refused with a 403 unless the proxy runs with `E2EE_ONLY=false`.',
   })
   @ApiBody({ type: ChatCompletionRequestDto })
   @ApiOkResponse({
