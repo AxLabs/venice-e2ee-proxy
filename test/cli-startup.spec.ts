@@ -67,6 +67,7 @@ describe('CLI flags at startup', () => {
       const port = await freePort();
       const output = await start(['--venice-api-key', 'dummy', '--port', String(port)]);
       expect(output).toContain(`listening on http://127.0.0.1:${port}`);
+      expect(output).toContain('Only e2ee- models are allowed');
     },
     STARTUP_TIMEOUT_MS + 5_000,
   );
@@ -87,10 +88,12 @@ describe('CLI flags at startup', () => {
         '--verify-attestation',
         'true',
         '--no-verify-gpu-attestation',
+        '--no-e2ee-only',
       ]);
       expect(output).toContain(`listening on http://127.0.0.1:${flagPort}`);
       expect(output).toContain('verifyAttestation=true');
       expect(output).toContain('verifyGpuAttestation=false');
+      expect(output).toContain('sent to Venice unencrypted');
     },
     STARTUP_TIMEOUT_MS + 5_000,
   );

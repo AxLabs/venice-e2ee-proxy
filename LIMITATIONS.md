@@ -6,9 +6,11 @@ What the proxy does not protect, and what does not work yet. For the reasons beh
 
 ### Only `e2ee-` models are encrypted
 
-A request for any other model goes to Venice **unencrypted**, by design. Many clients use a second, smaller model for background work such as chat titles, summaries or autocomplete. Those requests contain your text too, and they are only encrypted if that model is also an `e2ee-` one.
+The proxy refuses any other model with a `403`, and sends nothing to Venice. With `--no-e2ee-only` (`E2EE_ONLY=false`) it accepts them, and those requests go to Venice **unencrypted**.
 
-**OpenCode does this.** When its provider id is `venice`, it recognizes the name and picks a small Venice model by itself. In our test it sent the title request, which includes your prompt, to `gemini-3-8-flash` without encryption, while the chat itself used an `e2ee-` model. With a provider id it does not know, such as `venice-e2ee`, this did not happen:
+This matters because many clients use a second, smaller model for background work such as chat titles, summaries or autocomplete. Those requests contain your text too.
+
+**OpenCode does this.** When its provider id is `venice`, it recognizes the name and picks a small Venice model by itself. In our test it sent the title request, which includes your prompt, to `gemini-3-8-flash`, while the chat itself used an `e2ee-` model. By default the proxy now refuses that request, so the chat works but gets no title. With a provider id OpenCode does not know, such as `venice-e2ee`, it uses the `e2ee-` model for titles as well:
 
 ```json
 {
@@ -22,10 +24,7 @@ A request for any other model goes to Venice **unencrypted**, by design. Many cl
 }
 ```
 
-For any client:
-
-- Set every model it uses to an `e2ee-` one, including those for titles, summaries and autocomplete.
-- To check, run the proxy with `--log-level debug` and look for `Proxying ... completion for "<model>"`. Each of those lines is an unencrypted request.
+If you use `--no-e2ee-only`, set every model in your client to an `e2ee-` one, including those for titles, summaries and autocomplete. To check, run the proxy with `--log-level debug` and look for `Proxying ... completion for "<model>"`. Each of those lines is an unencrypted request.
 
 ### What Venice can still see in an encrypted request
 
@@ -80,7 +79,7 @@ Tested in December 2026 with six tasks, including parallel calls, code edits and
 
 ## Several models at once
 
-The proxy keeps one encrypted session at a time. Until this is fixed in [`@axlabs/venice-e2ee`](https://github.com/AxLabs/venice-e2ee):
+The proxy keeps one encrypted session at a time. Until this is fixed in the library ([venice-e2ee#4](https://github.com/AxLabs/venice-e2ee/issues/4)):
 
 - Using a second `e2ee-` model while another is still replying breaks the first reply with an error.
 - Two `e2ee-` models started at the same moment can get each other's session, and one of the requests fails.

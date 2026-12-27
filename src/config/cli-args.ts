@@ -6,6 +6,7 @@ const CLI_ENV_MAP = {
   port: 'PORT',
   host: 'HOST',
   'session-ttl-ms': 'SESSION_TTL_MS',
+  'e2ee-only': 'E2EE_ONLY',
   'verify-attestation': 'VERIFY_ATTESTATION',
   'verify-dcap': 'VERIFY_DCAP',
   'verify-gpu-attestation': 'VERIFY_GPU_ATTESTATION',
@@ -23,6 +24,7 @@ const PARSE_CONFIG = {
     port: { type: 'string', short: 'p' },
     host: { type: 'string' },
     'session-ttl-ms': { type: 'string' },
+    'e2ee-only': { type: 'string' },
     'verify-attestation': { type: 'string' },
     'verify-dcap': { type: 'string' },
     'verify-gpu-attestation': { type: 'string' },
@@ -30,6 +32,7 @@ const PARSE_CONFIG = {
     'base-url': { type: 'string' },
     'max-body-size': { type: 'string' },
     'log-level': { type: 'string' },
+    'no-e2ee-only': { type: 'boolean' },
     'no-verify-attestation': { type: 'boolean' },
     'no-verify-dcap': { type: 'boolean' },
     'no-verify-gpu-attestation': { type: 'boolean' },
@@ -50,6 +53,8 @@ Options (CLI flags override environment variables and .env):
   -p, --port <port>            Port to listen on (default: 4337)
   --host <host>                Interface to bind (default: 0.0.0.0)
   --session-ttl-ms <ms>        E2EE session cache TTL in ms (default: 1800000)
+  --e2ee-only <bool>           Refuse models that are not encrypted (default: true)
+  --no-e2ee-only               Allow models that are not encrypted
   --verify-attestation <bool>  Verify TEE attestation (default: true)
   --no-verify-attestation      Disable TEE attestation verification
   --verify-dcap <bool>         Run full TDX DCAP verification (default: true)
@@ -99,6 +104,9 @@ export function applyCliConfig(argv: readonly string[] = process.argv.slice(2)):
     }
   }
 
+  if (values['no-e2ee-only']) {
+    process.env.E2EE_ONLY = 'false';
+  }
   if (values['no-verify-attestation']) {
     process.env.VERIFY_ATTESTATION = 'false';
   }

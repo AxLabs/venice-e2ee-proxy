@@ -81,13 +81,20 @@ async function bootstrap(): Promise<void> {
 
   await app.listen(config.port, config.host);
 
+  if (config.e2eeOnly) {
+    logger.log('Only e2ee- models are allowed. Use --no-e2ee-only to allow unencrypted ones.');
+  } else {
+    logger.warn('Requests to models without the e2ee- prefix are sent to Venice unencrypted.');
+  }
+
   const baseUrl = `http://${config.host}:${config.port}`;
   logger.log(`Venice E2EE Proxy listening on ${baseUrl}`);
   logger.log(`OpenAI-compatible base URL: ${baseUrl}/v1 (also accepts ${baseUrl}/api/v1)`);
   logger.log(`Swagger UI: ${baseUrl}/docs`);
   logger.debug(
     `Effective config: host=${config.host} port=${config.port} baseUrl=${config.baseUrl} ` +
-      `sessionTTL=${config.sessionTtlMs}ms verifyAttestation=${config.verifyAttestation} ` +
+      `sessionTTL=${config.sessionTtlMs}ms e2eeOnly=${config.e2eeOnly} ` +
+      `verifyAttestation=${config.verifyAttestation} ` +
       `verifyDcap=${config.verifyDcap} verifyGpuAttestation=${config.verifyGpuAttestation} ` +
       `dcapPccsUrl=${config.dcapPccsUrl ?? 'default'}`,
   );
