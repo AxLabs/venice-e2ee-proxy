@@ -92,9 +92,9 @@ With `E2EE_ONLY=true` (the default), the proxy answers `403` and sends nothing t
 
 ### E2EE, streaming (`stream: true`)
 1. `E2eeService.createSession(model)` — fetches the TEE attestation, **verifies it**, and performs ECDH key exchange (cached for `SESSION_TTL_MS`).
-2. `renderToolHistory` and `prepareE2eeToolMessages` write tool definitions, earlier tool calls and tool results into the messages as text (see [§8](#tools-travel-as-encrypted-text)). `E2eeService.encrypt(messages, session)` then encrypts the `content` of every message with AES-256-GCM. Returns `encryptedMessages`, TEE headers, and `venice_parameters: { enable_e2ee: true }`.
+2. A request with images or other content that is not text is refused with a `400`. `mergeSystemMessages` joins several `system` and `developer` messages into one (see [§8](#one-system-message)). `renderToolHistory` and `prepareE2eeToolMessages` write tool definitions, earlier tool calls and tool results into the messages as text (see [§8](#tools-travel-as-encrypted-text)). `E2eeService.encrypt(messages, session)` then encrypts the `content` of every message with AES-256-GCM. Returns `encryptedMessages`, TEE headers, and `venice_parameters: { enable_e2ee: true }`.
 3. The proxy POSTs to Venice with `stream: true`, without `tools` and `tool_choice`.
-4. `E2eeService.decryptStream(body, session)` yields decrypted text, unchanged `tool_calls` deltas, and the real `finish_reason`. `InlineToolCallParser` turns tool calls written in the text into `tool_calls` deltas. The controller re-wraps those as OpenAI `chat.completion.chunk` events, terminated by `data: [DONE]`.
+4. `E2eeService.decryptStream(body, session)` yields decrypted text, unchanged `tool_calls` deltas, and the real `finish_reason`. `InlineToolCallParser` turns tool calls written in the text into `tool_calls` deltas. If the request offers tools and the reply arrives empty, steps 2 to 4 are repeated with a reminder, up to twice. The controller re-wraps those as OpenAI `chat.completion.chunk` events, terminated by `data: [DONE]`.
 
 ### E2EE, non-streaming (`stream: false` or omitted)
 Venice **requires** streaming for E2EE. So the proxy still streams upstream and decrypts, but **buffers** text and tool-call deltas (assembled by `index`) and returns a single OpenAI `chat.completion` object. A tool-only turn has `content: null` and `finish_reason: "tool_calls"`. This is why non-streaming E2EE requests still work for clients that don't speak SSE — the streaming requirement is an upstream constraint we hide.
@@ -271,14 +271,24 @@ Venice's E2EE gateway ignores the `tools` field, answers `400` to `role: "tool"`
 - **Calls** are written as `<call_tool>{"name": ..., "arguments": {...}}</call_tool>`, in the history and by the model.
 - **Results** become a `user` message with `<tool_output>` blocks, in the order of the calls. A closing tag inside a result is escaped, so its text cannot pose as the user.
 
-**Why made-up tags?** Every model family was trained on its own format: JSON or XML in `<tool_call>` for Qwen, `<arg_key>` pairs for GLM, DSML for DeepSeek, and others for Kimi and Gemma. Using each model's own format looks like the obvious choice, but Venice's servers remove that markup from E2EE replies, and the reply arrives empty or damaged. Tags no model was trained on get through. In our tests this raised correct replies from 116 of 174 to 153 of 180, and GLM 5.3 Flash from 3 to 18 of 18.
+**Why made-up tags?** Every model family was trained on its own format: JSON or XML in `<tool_call>` for Qwen, `<arg_key>` pairs for GLM, DSML for DeepSeek, and others for Kimi and Gemma. Using each model's own format looks like the obvious choice, but Venice's servers remove that markup from E2EE replies, and the reply arrives empty or damaged. Tags no model was trained on get through. In our tests this alone raised correct replies from 116 of 174 to 153 of 180, and GLM 5.3 Flash from 3 to 18 of 18.
 
-The parser is tolerant because models do not always follow the format. It still accepts `<tool_call>`, a wrong closing tag, and arguments written next to `name`. See [LIMITATIONS.md](./LIMITATIONS.md#tool-calling) for results per model.
+**Models still fall back to their own format**, DeepSeek most of all. Three things deal with that, and together they brought the same tests to 234 of 240:
+
+- **A reminder** of the format after the last user message or tool result. Models follow it better there than in the system message.
+- **Asking again.** A removed call leaves an empty reply. Venice still counts the tokens it generated, which is how we know that text was removed. The proxy asks again with a stronger reminder, up to twice, and then fails with a `502`. The client sees one normal reply. Replies that stopped because of `max_tokens` are left alone.
+- **A tolerant parser.** It accepts `<tool_call>`, Gemma's own format (which Venice does not remove), a wrong closing tag, arguments written next to `name`, and the tool name used as the key.
+
+See [LIMITATIONS.md](./LIMITATIONS.md#tool-calling) for results per model.
+
+### One system message
+Venice joins several `system` messages into one before the enclave decrypts them. Two joined ciphertexts cannot be decrypted, so it answers `400`. Some models do the same with `developer` messages. The proxy joins them itself before encryption and puts the result first.
 
 ### Security-by-default toggles
+- **This machine only** (`HOST=127.0.0.1`): the proxy sees plaintext and spends the owner's credit without asking clients for a key, so it should not be reachable from the network unless someone chooses that.
 - **Encrypted models only** (`E2EE_ONLY=true`): clients such as OpenCode pick a second model for chat titles by themselves, which sent prompts to Venice unencrypted without the user noticing. The client cannot be trusted to avoid this, so the proxy refuses it.
 - **Full DCAP** (`VERIFY_DCAP=true`) unless deliberately disabled. A failure to load the DCAP verifier is a **hard startup error** (with a remediation hint) rather than a silent downgrade. DCAP only runs as part of attestation, so enabling it while `VERIFY_ATTESTATION=false` logs a no-op warning.
-- **GPU attestation enforcement** (`VERIFY_GPU_ATTESTATION=true`): GPU-backed E2EE models fail closed unless their NVIDIA attestation passed Venice's verification (see [§7](#7-confidential-computing-on-the-gpu)). All three are on by default and can be explicitly disabled via env.
+- **GPU attestation enforcement** (`VERIFY_GPU_ATTESTATION=true`): GPU-backed E2EE models fail closed unless their NVIDIA attestation passed Venice's verification (see [§7](#7-confidential-computing-on-the-gpu)). These are all defaults, and can be changed with a flag or environment variable.
 
 ### OpenAI-shaped everything
 A global exception filter renders all errors in the OpenAI `{ error: { message, type, ... } }` envelope, and URI versioning puts endpoints under `/v1/*`, so off-the-shelf OpenAI clients (Cline, the OpenAI SDK) work unmodified.

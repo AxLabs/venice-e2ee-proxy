@@ -3,6 +3,7 @@ import {
   InlineToolCallParser,
   prepareE2eeToolMessages,
   renderToolHistory,
+  withEmptyReplyReminder,
   type RecoveredToolCall,
   type ToolRecoveryEvent,
 } from '../src/common/utils/e2ee-tools';
@@ -49,7 +50,47 @@ describe('prepareE2eeToolMessages', () => {
   it('omits the schema prompt when tool_choice is none', () => {
     const prepared = prepareE2eeToolMessages([{ role: 'user', content: 'hi' }], [terminal], 'none');
     expect(prepared.hidePlaintextTools).toBe(true);
+    expect(prepared.offersTools).toBe(false);
     expect(prepared.messages).toEqual([{ role: 'user', content: 'hi' }]);
+  });
+
+  it('uses an existing developer message, because Venice rejects two instruction messages', () => {
+    const { messages } = prepareE2eeToolMessages(
+      [
+        { role: 'developer', content: 'You are Hermes.' },
+        { role: 'user', content: 'run date' },
+      ],
+      [terminal],
+      'auto',
+    );
+    expect(messages.map((message) => message.role)).toEqual(['developer', 'user']);
+    expect(messages[0].content).toMatch(/^You are Hermes\.[^]*terminal/);
+  });
+
+  it('repeats the call format after the last user message only', () => {
+    const { messages, offersTools } = prepareE2eeToolMessages(
+      [
+        { role: 'user', content: 'first' },
+        { role: 'assistant', content: 'ok' },
+        { role: 'user', content: 'second' },
+      ],
+      [terminal],
+      'auto',
+    );
+    expect(offersTools).toBe(true);
+    expect(messages[1].content).toBe('first');
+    expect(messages[3].content).toMatch(/^second\n\nTo call a tool, write <call_tool>/);
+  });
+
+  it('asks again without changing the conversation', () => {
+    const messages = [{ role: 'user', content: 'hi' }];
+    const again = withEmptyReplyReminder(messages);
+    expect(messages).toHaveLength(1);
+    expect(again[0]).toEqual(messages[0]);
+    expect(again[1]).toMatchObject({
+      role: 'user',
+      content: expect.stringContaining('<call_tool>'),
+    });
   });
 });
 
@@ -305,6 +346,100 @@ describe('InlineToolCallParser', () => {
     const parser = new InlineToolCallParser();
     const events = parser.push('<call_tool>{"name":"edit","path":"a.js","text":"x"}</call_tool>');
     expect(callsIn(events)).toEqual([{ name: 'edit', arguments: '{"path":"a.js","text":"x"}' }]);
+  });
+
+  // Taken from real replies.
+  const CODE =
+    'function greet(name) {\n  if (!name) return "Hi <there>";\n  return `Hello, ${name}!`;\n}';
+  it.each([
+    [
+      'its own quotes',
+      `<|tool_call>call:edit_file{new_text:<|"|>${CODE}<|"|>,path:<|"|>src/greet.js<|"|>}<tool_call|>`,
+      [{ name: 'edit_file', arguments: { new_text: CODE, path: 'src/greet.js' } }],
+    ],
+    [
+      'normal quotes and raw line breaks',
+      `<|tool_call>call:edit_file{new_text: "${CODE.replaceAll('"', '\\"')}",path: "src/greet.js"}<tool_call|>`,
+      [{ name: 'edit_file', arguments: { new_text: CODE, path: 'src/greet.js' } }],
+    ],
+    [
+      'nested values',
+      '<|tool_call>call:create_event{attendees:["a@x.com",<|"|>b@x.com<|"|>],reminder:{minutes:15,method:popup},all_day:false,note:null}<tool_call|>',
+      [
+        {
+          name: 'create_event',
+          arguments: {
+            attendees: ['a@x.com', 'b@x.com'],
+            reminder: { minutes: 15, method: 'popup' },
+            all_day: false,
+            note: null,
+          },
+        },
+      ],
+    ],
+    [
+      'two calls and an empty one',
+      '<|tool_call>call:read{id:"1"}<tool_call|><|tool_call>call:read{id: "2"}<tool_call|><|tool_call>call:list{}<tool_call|>',
+      [
+        { name: 'read', arguments: { id: '1' } },
+        { name: 'read', arguments: { id: '2' } },
+        { name: 'list', arguments: {} },
+      ],
+    ],
+    [
+      'braces and closing tags inside a string',
+      '<|tool_call>call:write{text:<|"|>} "x <tool_call|> \\ {<|"|>}<tool_call|>',
+      [{ name: 'write', arguments: { text: '} "x <tool_call|> \\ {' } }],
+    ],
+  ])("reads Gemma's own format: %s", (_name, text, expected) => {
+    for (const size of [1, 7, text.length]) {
+      const parser = new InlineToolCallParser();
+      const events: ToolRecoveryEvent[] = [];
+      for (let at = 0; at < text.length; at += size) {
+        events.push(...parser.push(text.slice(at, at + size)));
+      }
+      events.push(...parser.finish());
+      expect(
+        callsIn(events).map((call) => ({
+          ...call,
+          arguments: JSON.parse(call.arguments) as unknown,
+        })),
+      ).toEqual(expected);
+      expect(textIn(events)).toBe('');
+    }
+  });
+
+  it('reads a call that uses the tool name as the key', () => {
+    const events = new InlineToolCallParser().push(
+      '<call_tool>{"edit_file":{"path":"a.js","text":"x"}}</call_tool>',
+    );
+    expect(callsIn(events)).toEqual([
+      { name: 'edit_file', arguments: '{"path":"a.js","text":"x"}' },
+    ]);
+  });
+
+  it('does not take a call without a name for a tool called "arguments"', () => {
+    const text = '<call_tool>{"arguments":{"path":"a.js"}}</call_tool>';
+    const events = new InlineToolCallParser().push(text);
+    expect(callsIn(events)).toEqual([]);
+    expect(textIn(events)).toBe(text);
+  });
+
+  it('reads a call that mixes two opening tags, one character at a time', () => {
+    const parser = new InlineToolCallParser();
+    const events = [...'<tool_call>call_tool>{"name":"a","arguments":{"x":1}}</arg_value>'].flatMap(
+      (char) => parser.push(char),
+    );
+    events.push(...parser.finish());
+    expect(callsIn(events)).toEqual([{ name: 'a', arguments: '{"x":1}' }]);
+    expect(textIn(events)).toBe('');
+  });
+
+  it('finds a call after characters that change length in lower case', () => {
+    const parser = new InlineToolCallParser();
+    const events = parser.push('İİİ <call_tool>{"name":"a","arguments":{}}</call_tool>');
+    expect(textIn(events)).toBe('İİİ ');
+    expect(callsIn(events)).toEqual([{ name: 'a', arguments: '{}' }]);
   });
 
   it('shows a call that was cut off instead of dropping it', () => {

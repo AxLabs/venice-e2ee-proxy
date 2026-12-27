@@ -37,7 +37,8 @@ Tool definitions, tool calls and tool results are encrypted as part of the messa
 ### The proxy itself
 
 - It sees your text unencrypted, so run it on a machine you trust.
-- Clients do not need a key. By default it listens on all network interfaces (`0.0.0.0`) and accepts requests from any website open in your browser. Anyone who can reach it can use your Venice credit. Use `--host 127.0.0.1` if only your own machine needs it. This does not stop websites in your own browser.
+- Clients do not need a key. By default only programs on the same machine can connect. With `--host 0.0.0.0`, anyone who can reach the proxy can use your Venice credit.
+- It accepts requests from any website open in a browser on that machine.
 
 ## Trust
 
@@ -52,28 +53,29 @@ Venice ignores tool definitions on encrypted requests. The proxy describes the t
 
 | Model | Correct replies in our tests |
 | ----- | ---------------------------- |
-| Kimi K3.1 Pro | 30 of 30 |
-| GLM 5.3 Flash | 30 of 30 |
-| Qwen3-VL 30B | 18 of 18 |
-| Qwen 3.8 27B | 29 of 30 |
-| Qwen 3.6 35B | 45 of 48 |
-| GLM 5.3 | 27 of 30 |
-| Gemma 4 26B | 23 of 30 |
-| DeepSeek V4.1 Flash | 22 of 30 |
-| DeepSeek V4.1 Flash (abliterated) | 12 of 18 |
-| Qwen 2.5 7B | 10 of 18 |
+| Kimi K3.1 Pro | 24 of 24 |
+| GLM 5.3 Flash | 24 of 24 |
+| Qwen 3.8 27B | 24 of 24 |
+| Qwen 3.6 35B | 24 of 24 |
+| Qwen3-VL 30B | 24 of 24 |
+| Gemma 4 26B | 24 of 24 |
+| DeepSeek V4.1 Flash | 24 of 24, with 6 repeated requests |
+| DeepSeek V4.1 Flash (abliterated) | 24 of 24, with 9 repeated requests |
+| GLM 5.3 | 23 of 24 |
+| Qwen 2.5 7B | 19 of 24 |
 
-Tested in December 2026 with six tasks, including parallel calls, code edits and calls that use an earlier result. The samples are small, so read them as a rough guide.
+Tested in December 2026 through the proxy, with six tasks run four times each, including parallel calls, code edits and calls that use an earlier result. The samples are small and the tasks simple, so read them as a rough guide.
 
-- **DeepSeek** sometimes returns an empty reply. It falls back to its own tool format, which Venice's servers remove before the reply reaches the proxy.
+- **Some requests are sent more than once.** A model may use its own tool format, which Venice's servers remove, and the reply arrives empty. The proxy then asks again, up to twice. This takes longer and uses more credit, mostly with DeepSeek. If the third reply is empty too, you get an error.
+- **A lost call can go unnoticed** if the model wrote other text before it. You then see only that text.
 - `tool_choice: "required"`, or naming a tool, is only an instruction to the model. It is not enforced.
 - Arguments are not checked against the tool's schema.
 - A tool call reaches the client once it is complete, not piece by piece.
 
 ## Requests and replies on `e2ee-` models
 
-- **Images, audio and files are dropped without an error.** Only text parts are sent. The model may then describe an image it never received.
-- **More than one `system` message fails** with a `400` from Venice (`Encrypted field is not valid hex`). Combine them into one.
+- **Only text is supported.** A request with images, audio or files is refused with a `400`, also when they are in an earlier message.
+- **Several `system` or `developer` messages are joined into one** at the start of the conversation, because Venice rejects more than one. An instruction from the middle of a conversation loses its position.
 - **`response_format` is removed**, because Venice rejects it. Ask for JSON in the prompt instead.
 - **Token usage, `logprobs` and separate reasoning text are not returned**, and `n` above 1 still gives one choice.
 
