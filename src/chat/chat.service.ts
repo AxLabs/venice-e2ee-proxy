@@ -9,6 +9,7 @@ import type {
 import {
   InlineToolCallParser,
   prepareE2eeToolMessages,
+  renderToolHistory,
   toToolCallDeltas,
   type ToolRecoveryEvent,
 } from '../common/utils/e2ee-tools';
@@ -67,7 +68,8 @@ export class ChatService {
     const session = await this.e2ee.createSession(dto.model);
 
     const tools = Array.isArray(dto.tools) ? dto.tools : [];
-    const prepared = prepareE2eeToolMessages(toPlainMessages(dto.messages), tools, dto.tool_choice);
+    const history = renderToolHistory(toPlainMessages(dto.messages));
+    const prepared = prepareE2eeToolMessages(history, tools, dto.tool_choice);
     const plainMessages = prepared.messages;
     const { encryptedMessages, headers, veniceParameters } = await this.e2ee.encrypt(
       plainMessages,

@@ -5,8 +5,8 @@ import type { ChatMessageContent, ToolCallDelta } from '../../common/interfaces/
 /**
  * A single chat message. Mirrors the OpenAI message object. `content` accepts
  * a string, the structured array form, or null when the assistant turn is only
- * a tool call. Tool-result bodies are encrypted; tool names, ids, and
- * arguments are forwarded in the clear.
+ * a tool call. For `e2ee-` models, tool calls and tool results are rewritten
+ * as message text and encrypted.
  */
 export class ChatMessageDto {
   @ApiProperty({
@@ -41,7 +41,7 @@ export class ChatMessageDto {
 
   @ApiPropertyOptional({
     description:
-      'Tool calls emitted by an assistant message. Names, ids, and arguments stay plaintext.',
+      'Tool calls emitted by an assistant message. For `e2ee-` models they are sent as encrypted text.',
     type: 'array',
     items: { type: 'object' },
   })
