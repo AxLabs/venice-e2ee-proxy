@@ -68,10 +68,10 @@ interface PlainMessageSource {
 }
 
 /**
- * Normalizes messages for encryption. Tool-call metadata is preserved in the
- * clear. `content: null` stays `null` so a tool-only assistant turn is not
- * flattened into an empty string (which the library would otherwise have to
- * treat as text).
+ * Normalizes messages before encryption. `content: null` stays `null` so a
+ * tool-only assistant turn is not flattened into an empty string (which the
+ * library would otherwise have to treat as text). Tool fields are kept for
+ * `renderToolHistory`, which turns them into text.
  */
 export function toPlainMessages(messages: ReadonlyArray<PlainMessageSource>): PlainMessage[] {
   return messages.map((message) => {

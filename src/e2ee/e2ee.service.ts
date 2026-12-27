@@ -236,7 +236,10 @@ export class E2eeService implements OnModuleInit {
     this.gpuAttestationCache.set(modelId, now + this.config.sessionTtlMs);
   }
 
-  /** Encrypts messages for an established session. Tool metadata is left in the clear. */
+  /**
+   * Encrypts message `content` for an established session. `tool_calls`, `name` and
+   * `tool_call_id` are not encrypted, so callers must render tool history as text first.
+   */
   async encrypt(messages: E2EEMessage[], session: E2EESession): Promise<EncryptedPayload> {
     this.logger.debug(`Encrypting ${messages.length} message(s) for "${session.modelId}"`);
     return this.instance.encrypt(messages, session);

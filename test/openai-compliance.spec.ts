@@ -409,7 +409,7 @@ describe('OpenAI-compatible proxy', () => {
       });
     });
 
-    it('accepts a follow-up whose assistant message has null content and tool fields', async () => {
+    it('sends earlier tool calls and results as text that gets encrypted', async () => {
       harness.e2ee.decryptStream.mockReturnValue(
         yieldEvents([
           { kind: 'content', content: 'It is sunny.' },
@@ -447,13 +447,11 @@ describe('OpenAI-compatible proxy', () => {
       expect(harness.e2ee.encrypt).toHaveBeenCalledWith(
         [
           { role: 'user', content: 'Weather in Paris?' },
-          { role: 'assistant', content: null, tool_calls: toolCalls },
           {
-            role: 'tool',
-            content: '22C and sunny',
-            name: 'get_weather',
-            tool_call_id: 'call_weather',
+            role: 'assistant',
+            content: '<call_tool>{"name":"get_weather","arguments":{"city":"Paris"}}</call_tool>',
           },
+          { role: 'user', content: '<tool_output>\n22C and sunny\n</tool_output>' },
         ],
         expect.anything(),
       );

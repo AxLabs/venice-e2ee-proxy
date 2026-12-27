@@ -18,7 +18,7 @@ export type ChatMessageContent = string | ChatContentPart[] | null;
 
 /**
  * A streaming tool-call delta, or the call object stored on an assistant message.
- * Names, ids, and arguments stay plaintext; Venice's enclave reads them as JSON.
+ * On E2EE requests, earlier calls are rewritten as encrypted message text.
  */
 export interface ToolCallDelta {
   index?: number;
