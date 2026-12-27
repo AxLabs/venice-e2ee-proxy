@@ -46,7 +46,54 @@ export function unixSeconds(): number {
 export function flattenContent(content: ChatMessageContent | undefined): string {
   if (content === null || content === undefined) return '';
   if (typeof content === 'string') return content;
-  return content.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('');
+  return content
+    .map((part) => {
+      if (typeof part?.text === 'string') return part.text;
+      return typeof part?.refusal === 'string' ? part.refusal : '';
+    })
+    .join('');
+}
+
+/** Parts that are safe to leave out: a model's own earlier reasoning. */
+const IGNORED_PART_TYPES = new Set(['thinking', 'redacted_thinking', 'reasoning']);
+
+/**
+ * Lists the kinds of content that `flattenContent` would lose, such as `image_url`.
+ * Only text can be encrypted, and without this check a model describes images it
+ * never received.
+ */
+export function unsupportedContentTypes(
+  messages: ReadonlyArray<Pick<ChatMessage, 'content'>>,
+): string[] {
+  const types = new Set<string>();
+  for (const { content } of messages) {
+    if (!Array.isArray(content)) continue;
+    for (const part of content) {
+      if (typeof part?.text === 'string' || typeof part?.refusal === 'string') continue;
+      const type = typeof part?.type === 'string' ? part.type : 'unknown';
+      if (!IGNORED_PART_TYPES.has(type)) types.add(type);
+    }
+  }
+  return [...types];
+}
+
+/** `developer` is the newer OpenAI name for the `system` role. */
+export function isSystemMessage(message: Pick<ChatMessage, 'role'>): boolean {
+  return message.role === 'system' || message.role === 'developer';
+}
+
+/**
+ * Joins several system messages into one at the start. Venice joins them itself, but
+ * after encryption, and then answers 400 because the result cannot be decrypted.
+ */
+export function mergeSystemMessages(messages: readonly PlainMessage[]): PlainMessage[] {
+  const system = messages.filter(isSystemMessage);
+  if (system.length < 2) return [...messages];
+  const content = system
+    .map((message) => message.content ?? '')
+    .filter((text) => text.length > 0)
+    .join('\n\n');
+  return [{ role: 'system', content }, ...messages.filter((message) => !isSystemMessage(message))];
 }
 
 /** Message passed to `@axlabs/venice-e2ee` `encrypt`, including tool-call structure. */

@@ -4,7 +4,14 @@
  * model the fields tooling like Cline relies on.
  */
 
-export type ChatRole = 'system' | 'user' | 'assistant' | 'tool' | 'function' | (string & {});
+export type ChatRole =
+  | 'system'
+  | 'developer'
+  | 'user'
+  | 'assistant'
+  | 'tool'
+  | 'function'
+  | (string & {});
 
 /** A single text part of OpenAI's "array" content form. */
 export interface ChatContentPart {

@@ -501,6 +501,133 @@ describe('OpenAI-compatible proxy', () => {
         expect.anything(),
       );
     });
+
+    it('sends several system messages as one', async () => {
+      harness.e2ee.decryptStream.mockReturnValue(yieldTexts(['ok']));
+      harness.venice.postJson.mockResolvedValue({ ok: true, body: {} });
+      await request(app.getHttpServer())
+        .post('/v1/chat/completions')
+        .send({
+          model: 'e2ee-glm-5-3-flash',
+          messages: [
+            { role: 'system', content: 'Be brief.' },
+            { role: 'developer', content: 'Use French.' },
+            { role: 'user', content: 'hi' },
+          ],
+        })
+        .expect(200);
+      expect(harness.e2ee.encrypt).toHaveBeenCalledWith(
+        [
+          { role: 'system', content: 'Be brief.\n\nUse French.' },
+          { role: 'user', content: 'hi' },
+        ],
+        expect.anything(),
+      );
+    });
+
+    it.each([false, true])('refuses images and sends nothing (stream=%s)', async (stream) => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/chat/completions')
+        .send({
+          model: 'e2ee-qwen3-vl-30b-a3b-p',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'What is this?' },
+                { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+              ],
+            },
+          ],
+          stream,
+        })
+        .expect(400);
+      expect(res.body.error.type).toBe('invalid_request_error');
+      expect(res.body.error.message).toContain('image_url');
+      expect(harness.e2ee.createSession).not.toHaveBeenCalled();
+      expect(harness.venice.postJson).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('empty replies to requests with tools (e2ee)', () => {
+    const tools = [{ type: 'function', function: { name: 'terminal', parameters: {} } }];
+    const CALL = '<call_tool>{"name":"terminal","arguments":{"command":"date"}}</call_tool>';
+
+    /** Each entry is one reply from Venice, in order. The last one repeats. */
+    function replies(...texts: string[][]): void {
+      harness.venice.postJson.mockResolvedValue({ ok: true, body: {} });
+      let next = 0;
+      harness.e2ee.decryptStream.mockImplementation(() =>
+        yieldTexts(texts[Math.min(next++, texts.length - 1)]),
+      );
+    }
+
+    const chat = (extra: Record<string, unknown> = {}): request.Test =>
+      request(app.getHttpServer())
+        .post('/v1/chat/completions')
+        .send({
+          model: 'e2ee-deepseek-v4-1-flash-1017',
+          messages: [{ role: 'user', content: 'run date' }],
+          tools,
+          ...extra,
+        });
+
+    it('asks again with a reminder and returns the second reply as one stream', async () => {
+      replies([''], [CALL]);
+      const res = await chat({ stream: true }).expect(200);
+
+      expect(harness.venice.postJson).toHaveBeenCalledTimes(2);
+      const [first, second] = harness.e2ee.encrypt.mock.calls.map(
+        (call) => call[0] as Array<{ role: string; content: string }>,
+      );
+      expect(second.slice(0, -1)).toEqual(first);
+      expect(second[second.length - 1].content).toContain('arrived empty');
+
+      const chunks = parseSse(res.text);
+      expect(chunks.filter((chunk) => chunk.choices[0].delta.role)).toHaveLength(1);
+      expect(chunks.filter((chunk) => chunk.choices[0].finish_reason)).toHaveLength(1);
+      expect(chunks[chunks.length - 1].choices[0].finish_reason).toBe('tool_calls');
+      expect(res.text.trim().endsWith('data: [DONE]')).toBe(true);
+    });
+
+    it('treats a reply of only line breaks as empty', async () => {
+      replies(['\n\n'], [CALL]);
+      const res = await chat().expect(200);
+      expect(res.body.choices[0].message.tool_calls).toHaveLength(1);
+    });
+
+    it('gives up with an error after three empty replies', async () => {
+      replies(['']);
+      const res = await chat().expect(502);
+      expect(res.body.error.message).toContain('empty reply 3 times');
+      expect(harness.venice.postJson).toHaveBeenCalledTimes(3);
+    });
+
+    it('ends a stream with an error instead of [DONE] after three empty replies', async () => {
+      replies(['']);
+      const res = await chat({ stream: true }).expect(200);
+      expect(res.text).toContain('"error"');
+      expect(res.text).not.toContain('[DONE]');
+    });
+
+    it.each([
+      ['no tools are offered', { tools: undefined }],
+      ['tool_choice is none', { tool_choice: 'none' }],
+    ])('does not ask again when %s', async (_name, extra) => {
+      replies(['']);
+      await chat(extra).expect(200);
+      expect(harness.venice.postJson).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask again when the reply ran out of tokens', async () => {
+      harness.venice.postJson.mockResolvedValue({ ok: true, body: {} });
+      harness.e2ee.decryptStream.mockImplementation(() =>
+        yieldEvents([{ kind: 'finish', finish_reason: 'length' }]),
+      );
+      const res = await chat().expect(200);
+      expect(res.body.choices[0].finish_reason).toBe('length');
+      expect(harness.venice.postJson).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('path compatibility', () => {

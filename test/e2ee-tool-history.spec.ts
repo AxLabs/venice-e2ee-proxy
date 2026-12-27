@@ -92,7 +92,12 @@ describe('tool history on the wire', () => {
         content:
           '<call_tool>{"name":"search_messages","arguments":{"query":"from:anna"}}</call_tool>',
       },
-      { role: 'user', content: '<tool_output>\nTotal: 482.50 EUR\n</tool_output>' },
+      {
+        role: 'user',
+        content: expect.stringMatching(
+          /^<tool_output>\nTotal: 482\.50 EUR\n<\/tool_output>\n\nTo call a tool, write <call_tool>/,
+        ),
+      },
     ]);
   });
 });

@@ -51,7 +51,7 @@ Usage:
 Options (CLI flags override environment variables and .env):
   --venice-api-key <key>       Venice API key (env: VENICE_API_KEY)
   -p, --port <port>            Port to listen on (default: 4337)
-  --host <host>                Interface to bind (default: 0.0.0.0)
+  --host <host>                Interface to bind (default: 127.0.0.1, this machine only)
   --session-ttl-ms <ms>        E2EE session cache TTL in ms (default: 1800000)
   --e2ee-only <bool>           Refuse models that are not encrypted (default: true)
   --no-e2ee-only               Allow models that are not encrypted

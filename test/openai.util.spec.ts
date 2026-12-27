@@ -12,9 +12,11 @@ import {
   flattenContent,
   generateCompletionId,
   isE2EEModel,
+  mergeSystemMessages,
   sseEvent,
   stripE2eeUnsupportedUpstreamParams,
   toPlainMessages,
+  unsupportedContentTypes,
   SSE_DONE,
 } from '../src/common/utils/openai.util';
 import type { AssembledToolCall } from '../src/common/interfaces/openai.interface';
@@ -54,6 +56,58 @@ describe('flattenContent', () => {
 
   it('handles null/empty content', () => {
     expect(flattenContent(null)).toBe('');
+  });
+});
+
+describe('unsupportedContentTypes', () => {
+  it('names each kind of content that is not text once', () => {
+    const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } };
+    expect(
+      unsupportedContentTypes([
+        { content: 'hi' },
+        { content: null },
+        { content: [{ type: 'text', text: 'look' }, image, image] },
+        { content: [{ type: 'input_audio', input_audio: {} }] },
+      ]),
+    ).toEqual(['image_url', 'input_audio']);
+  });
+
+  it('accepts text, refusals and earlier reasoning', () => {
+    expect(
+      unsupportedContentTypes([
+        {
+          content: [
+            { type: 'text', text: '' },
+            { type: 'refusal', refusal: 'No.' },
+            { type: 'thinking', thinking: '...' },
+          ],
+        },
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('mergeSystemMessages', () => {
+  it('joins system and developer messages into one at the start', () => {
+    expect(
+      mergeSystemMessages([
+        { role: 'system', content: 'Be brief.' },
+        { role: 'user', content: 'hi' },
+        { role: 'developer', content: 'Use French.' },
+        { role: 'system', content: null },
+      ]),
+    ).toEqual([
+      { role: 'system', content: 'Be brief.\n\nUse French.' },
+      { role: 'user', content: 'hi' },
+    ]);
+  });
+
+  it('leaves a single one where it is', () => {
+    const messages = [
+      { role: 'user', content: 'hi' },
+      { role: 'system', content: 'Be brief.' },
+    ];
+    expect(mergeSystemMessages(messages)).toEqual(messages);
   });
 });
 

@@ -43,10 +43,10 @@ export class EnvironmentVariables {
   @Max(65535)
   PORT: number = 4337;
 
-  @Transform(({ value }) => (value === undefined || value === '' ? '0.0.0.0' : String(value)))
+  @Transform(({ value }) => (value === undefined || value === '' ? '127.0.0.1' : String(value)))
   @IsString()
   @IsNotEmpty()
-  HOST: string = '0.0.0.0';
+  HOST: string = '127.0.0.1';
 
   @Transform(({ value }) => (value === undefined || value === '' ? 1_800_000 : Number(value)))
   @IsInt()

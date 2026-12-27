@@ -11,7 +11,7 @@ import type { ChatMessageContent, ToolCallDelta } from '../../common/interfaces/
 export class ChatMessageDto {
   @ApiProperty({
     description: 'The role of the message author.',
-    enum: ['system', 'user', 'assistant', 'tool', 'function'],
+    enum: ['system', 'developer', 'user', 'assistant', 'tool', 'function'],
     example: 'user',
   })
   @IsString()
@@ -19,7 +19,7 @@ export class ChatMessageDto {
 
   @ApiProperty({
     description:
-      'The message content. A string, an array of content parts, or null when an assistant message is only a tool call.',
+      'The message content. A string, an array of content parts, or null when an assistant message is only a tool call. `e2ee-` models only accept text parts.',
     nullable: true,
     oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'object' } }],
     example: 'Hello!',

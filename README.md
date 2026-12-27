@@ -19,9 +19,9 @@ npx @axlabs/venice-e2ee-proxy --venice-api-key sk-your-venice-key
 You should see:
 
 ```
-Venice E2EE Proxy listening on http://0.0.0.0:4337
-OpenAI-compatible base URL: http://0.0.0.0:4337/v1 (also accepts http://0.0.0.0:4337/api/v1)
-Swagger UI: http://0.0.0.0:4337/docs
+Venice E2EE Proxy listening on http://127.0.0.1:4337
+OpenAI-compatible base URL: http://127.0.0.1:4337/v1 (also accepts http://127.0.0.1:4337/api/v1)
+Swagger UI: http://127.0.0.1:4337/docs
 ```
 
 That's it. Now point any OpenAI-compatible client at `http://localhost:4337/v1` and use an `e2ee-` model:
@@ -79,7 +79,7 @@ The only **required** setting is your Venice API key (`--venice-api-key` / `VENI
 | -------- | ------------ | ------- | ----------- |
 | `--venice-api-key <key>` | `VENICE_API_KEY` | — | Your Venice API key (**required**). |
 | `-p`, `--port <port>` | `PORT` | `4337` | Port to listen on. |
-| `--host <host>` | `HOST` | `0.0.0.0` | Interface to bind. |
+| `--host <host>` | `HOST` | `127.0.0.1` | Interface to bind. The default accepts connections from this machine only. Use `0.0.0.0` in a container, or to reach the proxy from other machines. |
 | `--session-ttl-ms <ms>` | `SESSION_TTL_MS` | `1800000` (30 min) | E2EE session cache TTL in milliseconds. |
 | `--e2ee-only <bool>` | `E2EE_ONLY` | `true` | Refuse models without the `e2ee-` prefix, which are not encrypted. |
 | `--no-e2ee-only` | `E2EE_ONLY` | — | Shorthand to allow models that are not encrypted. |
@@ -259,6 +259,7 @@ Tests run fully offline, so no API key or network access is required. Most mock 
 - **Full TDX DCAP verification is also on by default** (PCK certificate chain, certificate revocation, quote signature, QE identity, and TCB evaluation) via [`@phala/dcap-qvl`](https://github.com/Phala-Network/dcap-qvl). It runs as part of attestation and fetches collateral from a PCCS server (Phala's by default; override with `DCAP_PCCS_URL`). Disable it with `VERIFY_DCAP=false`. Note this requires outbound network access to the PCCS at runtime.
 - **GPU attestation enforcement is on by default** (`VERIFY_GPU_ATTESTATION`). Before each E2EE session the proxy fetches `/tee/attestation`, checks `verified` + nonce, and — for GPU-backed models — requires Venice's server-side NVIDIA verification to pass, failing closed otherwise. **Caveat:** this enforces Venice's GPU verdict; it is **not yet an independent client-side verification** of the NVIDIA quote (no audited JS verifier exists today — see [ARCHITECTURE.md §7](./ARCHITECTURE.md#7-confidential-computing-on-the-gpu)).
 - **Unencrypted responses are rejected.** If Venice returns plaintext content for an `e2ee-` model, or the stream is corrupted or cut short, the proxy returns a `502`. If streaming has already started, it sends a `data: {"error": ...}` event and closes without `[DONE]`. See [ARCHITECTURE.md §9](./ARCHITECTURE.md#9-threat-model-what-is-and-isnt-protected) for what this does not cover.
+- **Only this machine can connect by default** (`HOST=127.0.0.1`). Clients need no key, so if you use `--host 0.0.0.0`, anyone who can reach the proxy can use your Venice credit. Put it behind a firewall or an authenticating reverse proxy.
 - Treat your `VENICE_API_KEY` as a secret. The proxy adds the `Authorization` header upstream; clients connecting to the proxy do not need to provide a real key.
 
 ---

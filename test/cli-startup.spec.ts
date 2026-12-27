@@ -30,7 +30,7 @@ describe('CLI flags at startup', () => {
   }
 
   /** Resolves with the output once the server listens or the process exits. */
-  function start(args: string[], env: Record<string, string> = {}): Promise<string> {
+  function start(args: string[], env: Record<string, string | undefined> = {}): Promise<string> {
     return new Promise((done, fail) => {
       const child = spawn(process.execPath, ['-r', TS_NODE, join(ROOT, 'src/main.ts'), ...args], {
         cwd,
@@ -110,6 +110,18 @@ describe('CLI flags at startup', () => {
       });
       expect(output).toContain('sessionTTL=3000ms');
       expect(output).toContain('verifyAttestation=true');
+    },
+    STARTUP_TIMEOUT_MS + 5_000,
+  );
+
+  it(
+    'listens on this machine only by default',
+    async () => {
+      const port = await freePort();
+      const output = await start(['--venice-api-key', 'dummy', '--port', String(port)], {
+        HOST: undefined,
+      });
+      expect(output).toContain(`listening on http://127.0.0.1:${port}`);
     },
     STARTUP_TIMEOUT_MS + 5_000,
   );
