@@ -49,7 +49,7 @@ Tool definitions, tool calls and tool results are encrypted as part of the messa
 
 ## Tool calling
 
-Venice ignores tool definitions on encrypted requests. The proxy describes the tools in the encrypted prompt instead, and turns the model's text back into tool calls. This depends on the model following instructions, so it is less reliable than native tool calling.
+Venice ignores tool definitions on encrypted requests. The proxy describes the tools in the encrypted prompt instead, and turns the model's text back into tool calls. This depends on the model following instructions, so it is less reliable than native tool calling. Work on this is tracked in [#10](https://github.com/AxLabs/venice-e2ee-proxy/issues/10).
 
 | Model | Correct replies in our tests |
 | ----- | ---------------------------- |
