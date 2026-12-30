@@ -409,6 +409,22 @@ describe('InlineToolCallParser', () => {
     }
   });
 
+  it('keeps exponent notation numeric in recovered call arguments', () => {
+    const gemma = new InlineToolCallParser().push(
+      '<|tool_call>call:set_limit{amount:1e3,ratio:-2.5E-2,label:1e3abc}<tool_call|>',
+    );
+    expect(callsIn(gemma)).toEqual([
+      { name: 'set_limit', arguments: '{"amount":1000,"ratio":-0.025,"label":"1e3abc"}' },
+    ]);
+
+    const callSyntax = new InlineToolCallParser().push(
+      '<call_tool>set_limit(amount=1e+3, ratio=-2.5E-2, label=1e3abc)</call_tool>',
+    );
+    expect(callsIn(callSyntax)).toEqual([
+      { name: 'set_limit', arguments: '{"amount":1000,"ratio":-0.025,"label":"1e3abc"}' },
+    ]);
+  });
+
   it('reads a call that uses the tool name as the key', () => {
     const events = new InlineToolCallParser().push(
       '<call_tool>{"edit_file":{"path":"a.js","text":"x"}}</call_tool>',

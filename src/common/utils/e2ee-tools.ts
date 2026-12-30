@@ -451,7 +451,7 @@ function readGemmaValue(body: string, from: number): { value: unknown; end: numb
   const bare = /^[^,{}[\]"]+/.exec(body.slice(index, index + 200));
   if (!bare) return undefined;
   const text = bare[0].trim();
-  const literal = /^(?:true|false|null|-?\d+(?:\.\d+)?)$/.test(text);
+  const literal = /^(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$/.test(text);
   return { value: literal ? JSON.parse(text) : text, end: index + bare[0].length };
 }
 
@@ -571,7 +571,7 @@ function readValue(body: string, index: number): { value: unknown; end: number }
   if (slice.startsWith('true') && isBoundary(slice[4])) return { value: true, end: index + 4 };
   if (slice.startsWith('false') && isBoundary(slice[5])) return { value: false, end: index + 5 };
   if (slice.startsWith('null') && isBoundary(slice[4])) return { value: null, end: index + 4 };
-  const number = /^-?\d+(?:\.\d+)?/.exec(slice);
+  const number = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(slice);
   if (number && isBoundary(slice[number[0].length])) {
     return { value: Number(number[0]), end: index + number[0].length };
   }
